@@ -73,7 +73,9 @@ mod folder:      /home/you/Documents/Paradox Interactive/Crusader Kings III/mod
 workshop folder: /steam/steamapps/workshop/content/1158310
   load order read from dlc_load.json (288 enabled mods)
 
-scanned 288 mods in 122.8s
+scanning 288 mods (this can take a few minutes on a cold disk)
+  scanning 132/288 mods, 21 files so far...
+scanned 288 mods in 47.2s
 uncompressed files found: 5,563
   they take now  720 MB
   after the diet 157 MB
@@ -90,7 +92,7 @@ Still crashing after the diet? Add `--resize 50`, which halves each side of the 
 
 | option | what it does |
 |---|---|
-| `--only-active` | only mods enabled in the playset (default: every installed mod) |
+| `--all-installed` | scan every installed mod (default: only the ones in your playset) |
 | `--resize 50` | scale each side to 50%, another 4x saving on top of DXT5 |
 | `--min-kb N` | skip files under N KB (default 32) |
 | `--out-name NAME` | name of the generated mod (default `zz_gfx_diet`) |
@@ -102,7 +104,7 @@ Still crashing after the diet? Add `--resize 50`, which halves each side of the 
 
 ## How it works
 
-1. Reads the **real load order** from `dlc_load.json`. This matters: when two mods ship the same file path, the game keeps the last one, and the diet has to recompress *that* one.
+1. Reads the **real load order** from `dlc_load.json`, and by default only looks at the mods actually in your playset. This matters: when two mods ship the same file path, the game keeps the last one, and the diet has to recompress *that* one.
 2. Scans `gfx/interface` for `.dds` files whose size is about 4 bytes per pixel, meaning uncompressed. Already-compressed files are skipped, not touched.
 3. Re-encodes each to DXT5 at the same resolution, into `mod/zz_gfx_diet/` with the same relative path, so it overrides by position in the load order.
 4. Writes the `.mod` descriptor. Nothing in your existing mods is modified, ever.
@@ -123,6 +125,13 @@ Four encoders, in order of preference: `texconv` (DirectXTex), ImageMagick, the 
 The generated mod contains recompressed copies of other authors' artwork. Keep it local. The tool is the thing that is shareable, which is exactly why it works this way.
 
 If you are a mod author reading this: `scan` doubles as a bug report on your own mod. Recompressing your bookmarks and illustrations to DXT5 costs your users nothing visually and saves them tens or hundreds of megabytes. Six or seven of the heaviest mods fixing this upstream would make this tool unnecessary.
+
+## Is `scan` safe to run?
+
+Yes. `scan` opens files for reading and prints. It writes nothing at all. Only `build` creates
+anything, and it only ever creates one new mod folder. `--enable` is the single flag that
+touches your setup: it appends one line to `dlc_load.json` and one row to the launcher
+database, backing both up first.
 
 ## Caveats
 

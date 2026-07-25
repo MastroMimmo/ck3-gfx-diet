@@ -29,7 +29,7 @@ USAGE
   python3 ck3_gfx_diet.py build --resize 50    # also halve each side (another factor of 4)
 
 Useful options:
-  --only-active        only mods enabled in the playset (default: every installed mod)
+  --all-installed      scan every installed mod (default: only those in the playset)
   --min-kb N           skip files smaller than N KB (default 32)
   --out-name NAME      name of the generated mod/folder (default zz_gfx_diet)
   --jobs N             parallel conversions (default: CPU count)
@@ -434,7 +434,7 @@ def cartella_di_mod(mod_dir, workshop_dir, voce):
     p = os.path.join(mod_dir, nome[:-4]) if nome.endswith(".mod") else None
     return p if _esiste_dir(p) else None
 
-def ordine_di_carico(mod_dir, workshop_dir, solo_attive):
+def ordine_di_carico(mod_dir, workshop_dir, tutte_installate):
     """Ritorna la lista delle cartelle mod nell'ORDINE IN CUI IL GIOCO LE CARICA.
     Conta, perche' quando due mod spediscono lo stesso percorso vince l'ultima: la dieta
     deve ricomprimere quella, non un'altra."""
@@ -449,7 +449,7 @@ def ordine_di_carico(mod_dir, workshop_dir, solo_attive):
             c = cartella_di_mod(mod_dir, workshop_dir, v)
             if c and c not in cartelle: cartelle.append(c)
         if cartelle: note.append(f"load order read from dlc_load.json ({len(cartelle)} enabled mods)")
-    if not solo_attive:
+    if tutte_installate:
         extra = []
         if workshop_dir:
             extra += [os.path.join(workshop_dir, d) for d in sorted(os.listdir(workshop_dir))]
@@ -463,11 +463,12 @@ def ordine_di_carico(mod_dir, workshop_dir, solo_attive):
         note.append("WARNING: no playset found, falling back to alphabetical order")
     return cartelle, note
 
-def raccogli(cartelle, sottocartelle, min_kb):
+def raccogli(cartelle, sottocartelle, min_kb, avanzamento=None):
     """Percorso relativo -> file da convertire. L'ultima mod che lo spedisce vince,
     esattamente come fa il gioco."""
     piano, scartati_compressi = {}, 0
-    for base in cartelle:
+    for n_mod, base in enumerate(cartelle, 1):
+        if avanzamento: avanzamento(n_mod, len(cartelle), len(piano))
         for sub in sottocartelle:
             radice = os.path.join(base, sub)
             if not os.path.isdir(radice): continue
@@ -576,7 +577,10 @@ def main():
     ap.add_argument("--min-kb", type=int, default=32)
     ap.add_argument("--resize", type=int, default=0, metavar="PERCENT",
                     help="scale each side to PERCENT (e.g. 50). Needs numpy or an external tool")
-    ap.add_argument("--only-active", action="store_true")
+    ap.add_argument("--all-installed", action="store_true",
+                    help="scan every installed mod, not just the ones in the playset")
+    ap.add_argument("--only-active", action="store_true",
+                    help=argparse.SUPPRESS)      # ora e' il predefinito: tenuto per compatibilita'
     ap.add_argument("--include-portraits", action="store_true")
     ap.add_argument("--enable", action="store_true", help="add the mod last in the playset")
     ap.add_argument("--jobs", type=int, default=0)
@@ -595,17 +599,23 @@ def main():
         print("WARNING: --include-portraits also recompresses portrait textures. The game "
               "expects exact formats for genes and masks: this can wreck faces.")
 
-    cartelle, note = ordine_di_carico(mod_dir, ws_dir, a.only_active)
+    cartelle, note = ordine_di_carico(mod_dir, ws_dir, a.all_installed)
     for n in note: print(f"  {n}")
     if not cartelle: sys.exit("no mods found")
 
     t0 = time.time()
-    piano, saltati = raccogli(cartelle, sub, a.min_kb)
+    ultimo = [0.0]
+    def avanzamento(i, tot, trovati):
+        if time.time() - ultimo[0] > 2.0:
+            ultimo[0] = time.time()
+            print(f"  scanning {i}/{tot} mods, {trovati} files so far...", flush=True)
+    print(f"\nscanning {len(cartelle)} mods (this can take a few minutes on a cold disk)")
+    piano, saltati = raccogli(cartelle, sub, a.min_kb, avanzamento)
     prima = sum(v[1] for v in piano.values())
     dopo = sum(peso_previsto_dxt5(v[2] if not a.resize else max(1, v[2] * a.resize // 100),
                                  v[3] if not a.resize else max(1, v[3] * a.resize // 100))
                for v in piano.values())
-    print(f"\nscanned {len(cartelle)} mods in {time.time()-t0:.1f}s")
+    print(f"scanned {len(cartelle)} mods in {time.time()-t0:.1f}s")
     print(f"uncompressed files found: {len(piano):,}")
     print(f"  they take now  {mb(prima):,.0f} MB")
     print(f"  after the diet {mb(dopo):,.0f} MB")
